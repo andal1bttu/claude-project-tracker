@@ -127,7 +127,7 @@ function parseSession(file) {
   s.start = new Date(times[0]).toISOString();
   s.end = new Date(times[times.length - 1]).toISOString();
   if (!s.title) s.title = summary || s.firstPrompt.slice(0, 80);
-  s.project = s.cwd ? path.basename(s.cwd.replace(/[\\/]+$/, '')) || s.cwd : 'Unknown folder';
+  s.project = s.cwd ? s.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || s.cwd : 'Unknown folder';
   return s;
 }
 

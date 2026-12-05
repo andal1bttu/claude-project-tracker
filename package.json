@@ -1,0 +1,56 @@
+{
+  "name": "claude-project-tracker",
+  "productName": "Claude Project Tracker",
+  "version": "1.0.0",
+  "description": "Offline dashboard of Claude Code sessions and Claude API usage across your computers.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "local.claude-project-tracker",
+    "productName": "Claude Project Tracker",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**",
+      "renderer/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "identity": null,
+      "category": "public.app-category.developer-tools"
+    }
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "plotly.js-dist-min": "^4.3.1"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -31,7 +31,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; }
-.brand-dot { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(from 200deg, #9887ef, #e24d8b, #e76624, #9887ef); }
+.brand-logo { width: 30px; height: 30px; display: block; }
 .chip { padding: 6px 12px; border-radius: 999px; background: var(--card-2); color: var(--text-2); font-size: 12.5px; border: 1px solid var(--border); }
 .spacer { flex: 1; }
 .muted { color: var(--text-2); }

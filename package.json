@@ -1,7 +1,7 @@
 {
   "name": "claude-project-tracker",
   "productName": "Claude Project Tracker",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Offline dashboard of Claude Code sessions and Claude API usage across your computers.",
   "main": "main.js",
   "private": true,
@@ -18,6 +18,7 @@
       "preload.js",
       "src/**",
       "renderer/**",
+      "assets/**",
       "package.json"
     ],
     "directories": {
@@ -25,7 +26,8 @@
       "buildResources": "build"
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.png"
     },
     "nsis": {
       "oneClick": false,
@@ -42,6 +44,7 @@
         }
       ],
       "identity": null,
+      "icon": "build/icon.png",
       "category": "public.app-category.developer-tools"
     }
   },

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
@@ -9,6 +9,36 @@ const { writeWorkbook } = require('./src/excel');
 
 let win;
 let store;
+let tray; // kept in a variable so it is not garbage-collected
+
+const asset = name => path.join(__dirname, 'assets', name);
+
+function showWindow() {
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function createTray() {
+  const img = nativeImage.createFromPath(asset(process.platform === 'darwin' ? 'tray-mac.png' : 'tray-win.png'));
+  tray = new Tray(img);
+  tray.setToolTip('Claude Project Tracker');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open dashboard', click: showWindow },
+    {
+      label: 'Update now',
+      click: () => {
+        showWindow();
+        const run = () => win.webContents.executeJavaScript('runUpdate()').catch(() => {});
+        if (win.webContents.isLoading()) win.webContents.once('did-finish-load', run); else run();
+      },
+    },
+    { type: 'separator' },
+    { label: 'Quit', click: () => app.quit() },
+  ]));
+  tray.on('click', showWindow);
+}
 
 function publicConfig(cfg) {
   const { adminKeyEnc, ...rest } = cfg;
@@ -44,6 +74,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#0d0c12',
     title: 'Claude Project Tracker',
+    icon: asset('icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -71,8 +102,12 @@ async function captureFullPage(file) {
   }
 }
 
+// Windows groups the taskbar button and Start menu shortcut under this ID (matches build.appId).
+if (process.platform === 'win32') app.setAppUserModelId('local.claude-project-tracker');
+
 app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
+  if (process.platform === 'darwin') app.dock.setIcon(asset('icon.png'));
   if (!store.getConfig().machineId) store.saveConfig({ machineId: crypto.randomUUID(), computerName: os.hostname() });
 
   ipcMain.handle('state:get', () => state());
@@ -155,6 +190,7 @@ app.whenReady().then(() => {
   ipcMain.handle('shell:showFile', (_e, file) => shell.showItemInFolder(file));
 
   createWindow();
+  createTray();
   if (process.env.TRACKER_SNAPSHOT) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
       if (process.env.TRACKER_SETUP_SNAPSHOT) await captureFullPage(process.env.TRACKER_SETUP_SNAPSHOT);

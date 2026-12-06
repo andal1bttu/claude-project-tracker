@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('tracker', {
   saveSetup: input => ipcRenderer.invoke('setup:save', input),
   update: () => ipcRenderer.invoke('update:run'),
   clearMachine: () => ipcRenderer.invoke('data:clearMachine'),
+  saveColors: colors => ipcRenderer.invoke('colors:save', colors),
   openDataFolder: () => ipcRenderer.invoke('shell:openDataFolder'),
   exportPng: () => ipcRenderer.invoke('export:png'),
   exportXlsx: sheets => ipcRenderer.invoke('export:xlsx', sheets),

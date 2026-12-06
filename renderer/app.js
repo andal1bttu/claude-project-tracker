@@ -15,6 +15,7 @@ const S = {
   apiMetric: 'cost',
   open: new Set(),
   busy: false,
+  viewBy: localStorage.getItem('viewBy') === 'project' ? 'project' : 'computer',
 };
 
 // ---------- Helpers ----------
@@ -58,11 +59,23 @@ function colorMap(names) {
   names.forEach((n, i) => m.set(n, i < SLOTS.length - 1 ? SLOTS[i] : OTHER));
   return m;
 }
-let computerColors = new Map(), modelColors = new Map(), keyColors = new Map();
+let computerColors = new Map(), projectColors = new Map(), modelColors = new Map(), keyColors = new Map();
+const projectNames = new Map(); // project key -> display name
+function userColors() {
+  S.app.data.colors = S.app.data.colors || { computers: {}, projects: {} };
+  return S.app.data.colors;
+}
 function assignColors() {
   const all = S.app.data.sessions;
+  const custom = userColors();
+  // Defaults rank by all-time session count, so filtering never repaints anyone. Custom picks override.
   const byComp = [...groupBy(all, s => s.computer).entries()].sort((a, b) => b[1].length - a[1].length).map(e => e[0]);
   computerColors = colorMap(byComp);
+  for (const [k, v] of Object.entries(custom.computers)) computerColors.set(k, v);
+  const byProj = [...groupBy(all, projKey).entries()].sort((a, b) => b[1].length - a[1].length);
+  for (const [k, g] of byProj) if (!projectNames.has(k)) projectNames.set(k, g[0].project);
+  projectColors = colorMap(byProj.map(e => e[0]));
+  for (const [k, v] of Object.entries(custom.projects)) projectColors.set(k, v);
   const models = [...groupBy(all, s => s.model || 'unknown').entries()].sort((a, b) => sum(b[1], s => s.tokens.total) - sum(a[1], s => s.tokens.total)).map(e => e[0]);
   modelColors = colorMap(models);
   const api = S.app.data.api;
@@ -72,6 +85,23 @@ function assignColors() {
   }
 }
 const keyName = id => { const api = S.app.data.api; return id ? (api.keyNames[id] || id) : 'No API key (Console or Claude login)'; };
+
+// The "View by" dimension: computer or project.
+const DIM = {
+  computer: { key: s => s.computer, label: k => k, color: k => computerColors.get(k) || OTHER, filter: 'computer', noun: 'computer' },
+  project: { key: projKey, label: k => projectNames.get(k) || k, color: k => projectColors.get(k) || OTHER, filter: 'project', noun: 'project' },
+};
+const dim = () => DIM[S.viewBy];
+const OTHER_KEY = '__other__';
+// Top 7 groups keep their own color; the rest fold into "Other" (more hues stop being readable).
+function topKeys(sessions, d, n = 7) {
+  return [...groupBy(sessions, d.key).entries()].sort((a, b) => b[1].length - a[1].length).slice(0, n).map(e => e[0]);
+}
+function foldKey(d, keep) {
+  return s => (keep.includes(d.key(s)) ? d.key(s) : OTHER_KEY);
+}
+const labelOf = (d, k) => (k === OTHER_KEY ? 'Other' : d.label(k));
+const colorOf = (d, k) => (k === OTHER_KEY ? OTHER : d.color(k));
 
 // ---------- Filtering ----------
 function inRange(s, days, offset = 0) {
@@ -127,7 +157,7 @@ function plot(id, data, layout) {
   return el;
 }
 function legendBelow() {
-  return { showlegend: true, legend: { orientation: 'h', x: 0, y: -0.18, font: { color: INK2 }, itemclick: false, itemdoubleclick: false } };
+  return { showlegend: true, legend: { orientation: 'h', x: 0, y: -0.18, traceorder: 'normal', font: { color: INK2 }, itemclick: false, itemdoubleclick: false } };
 }
 
 // ---------- Rendering ----------
@@ -149,7 +179,7 @@ function render() {
   dash.innerHTML = skeleton(!!app.data.api);
   renderHero(sessions);
   renderActivity(sessions);
-  renderComputers(sessions);
+  renderShare(sessions);
   renderHeatmap(sessions);
   renderStacked(sessions);
   renderProjects(sessions);
@@ -170,17 +200,17 @@ function skeleton(hasApi) {
     <div class="card"><div class="card-head"><h2>Activity over time</h2><span class="sub" id="activity-sub"></span>
       <div class="seg" id="metric"><button data-m="sessions">Sessions</button><button data-m="hours">Active hours</button><button data-m="tokens">Tokens</button></div></div>
       <div class="chart" id="c-activity"></div></div>
-    <div class="card"><div class="card-head"><h2>Work by computer</h2><span class="sub">click a slice to filter</span></div><div class="chart" id="c-computers"></div></div>
+    <div class="card"><div class="card-head"><h2>Work by ${dim().noun}</h2><span class="sub">click a slice to filter</span></div><div class="chart" id="c-share"></div></div>
   </div>
   <div class="grid g-1-1">
     <div class="card"><div class="card-head"><h2>Activity by time</h2><span class="sub">sessions started, your local time</span></div><div class="chart" id="c-heat"></div></div>
-    <div class="card"><div class="card-head"><h2>Sessions per day by computer</h2></div><div class="chart" id="c-stacked"></div></div>
+    <div class="card"><div class="card-head"><h2>Sessions per day by ${dim().noun}</h2></div><div class="chart" id="c-stacked"></div></div>
   </div>
   <div class="grid g-2-1">
-    <div class="card"><div class="card-head"><h2>Top projects</h2><span class="sub">active hours, click a bar to filter</span></div><div class="chart tall" id="c-projects"></div></div>
+    <div class="card"><div class="card-head"><h2>Top projects</h2><span class="sub">active hours${S.viewBy === 'computer' ? ', split by computer' : ''}, click a bar to filter</span></div><div class="chart tall" id="c-projects"></div></div>
     <div class="card"><div class="card-head"><h2>Tokens by model</h2><span class="sub">Claude Code</span></div><div class="chart tall" id="c-models"></div></div>
   </div>
-  <div class="card"><div class="card-head"><h2>Session length by project</h2><span class="sub">each dot is one session, active minutes</span></div><div class="chart tall" id="c-violin"></div></div>
+  <div class="card"><div class="card-head"><h2>Session length by ${dim().noun}</h2><span class="sub">each dot is one session, active minutes</span></div><div class="chart tall" id="c-violin"></div></div>
   ${hasApi ? `
   <div class="section-title">Claude API</div>
   <div class="grid g-2-1">
@@ -200,7 +230,8 @@ function renderFilters() {
   const all = S.app.data.sessions;
   const f = S.filters;
   document.querySelectorAll('#range button').forEach(b => b.classList.toggle('on', Number(b.dataset.days) === f.days));
-  const fill = (id, label, items, value) => {
+  document.querySelectorAll('#viewby button').forEach(b => b.classList.toggle('on', b.dataset.v === S.viewBy));
+  const fill =(id, label, items, value) => {
     const el = $(id);
     el.innerHTML = `<option value="">${label}</option>` + items.map(([v, t]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(t)}</option>`).join('');
     el.classList.toggle('active', !!value);
@@ -282,16 +313,19 @@ function renderActivity(sessions) {
   }], { hovermode: 'x', xaxis: { ...baseLayout().xaxis, nticks: 10, showspikes: true, spikemode: 'across', spikecolor: AXIS, spikethickness: 1, spikedash: 'solid' }, yaxis: { ...baseLayout().yaxis, tickformat: S.metric === 'tokens' ? '.2s' : '' } });
 }
 
-function donut(id, labels, values, colors, centerTop, centerBottom, hover, onClick) {
+function donut(id, labels, values, colors, centerTop, centerBottom, hover, onClick, keys) {
   const el = plot(id, [{
     type: 'pie', hole: 0.68, labels, values, sort: false, direction: 'clockwise',
     marker: { colors, line: { color: '#17161f', width: 2 } },
-    textinfo: 'none', hovertemplate: hover, customdata: labels,
+    textinfo: 'none', hovertemplate: hover, customdata: keys || labels,
   }], {
     margin: { l: 10, r: 10, t: 10, b: 10 }, ...legendBelow(), legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.05, font: { color: INK2 } },
     annotations: [{ text: `<b style="font-size:26px;color:${INK}">${centerTop}</b><br><span style="color:${INK2}">${centerBottom}</span>`, showarrow: false, x: 0.5, y: 0.5, xref: 'paper', yref: 'paper', font: { size: 13 } }],
   });
-  if (el && onClick) { el.removeAllListeners?.('plotly_click'); el.on('plotly_click', e => onClick(e.points[0].label)); }
+  if (el && onClick) {
+    el.removeAllListeners?.('plotly_click');
+    el.on('plotly_click', e => { const c = e.points[0].customdata; onClick(Array.isArray(c) ? c[0] : c); });
+  }
 }
 
 function topWithOther(entries, n = 6) {
@@ -302,11 +336,17 @@ function topWithOther(entries, n = 6) {
   return head;
 }
 
-function renderComputers(sessions) {
-  const entries = topWithOther([...groupBy(sessions, s => s.computer).entries()].map(([k, g]) => [k, g.length]));
-  donut('c-computers', entries.map(e => e[0]), entries.map(e => e[1]), entries.map(e => computerColors.get(e[0]) || OTHER),
+function renderShare(sessions) {
+  const d = dim();
+  const keep = topKeys(sessions, d);
+  const groups = [...groupBy(sessions, foldKey(d, keep)).entries()].sort((a, b) => (a[0] === OTHER_KEY) - (b[0] === OTHER_KEY) || b[1].length - a[1].length);
+  donut('c-share', groups.map(([k]) => labelOf(d, k)), groups.map(([, g]) => g.length), groups.map(([k]) => colorOf(d, k)),
     int(sessions.length), 'sessions', '<b>%{label}</b><br>%{value} sessions · %{percent}<extra></extra>',
-    label => { if (label !== 'Other') setFilter('computer', S.filters.computer === label ? '' : label); });
+    k => { if (k !== OTHER_KEY) toggleFilter(d.filter, k); }, groups.map(([k]) => k));
+}
+
+function toggleFilter(name, value) {
+  setFilter(name, S.filters[name] === value ? '' : value);
 }
 
 function renderHeatmap(sessions) {
@@ -323,13 +363,16 @@ function renderHeatmap(sessions) {
 
 function renderStacked(sessions) {
   const days = dayRange(sessions);
-  const byComp = groupBy(sessions, s => s.computer);
-  const traces = [...byComp.entries()].sort((a, b) => b[1].length - a[1].length).map(([comp, g]) => {
+  const d = dim();
+  const keep = topKeys(sessions, d);
+  const groups = [...groupBy(sessions, foldKey(d, keep)).entries()].sort((a, b) => (a[0] === OTHER_KEY) - (b[0] === OTHER_KEY) || b[1].length - a[1].length);
+  const traces = groups.map(([k, g]) => {
     const m = groupBy(g, s => dayKey(s.end));
+    const name = labelOf(d, k);
     return {
-      type: 'bar', name: comp, x: days.map(fmtDay), y: days.map(d => (m.get(d) || []).length),
-      marker: { color: computerColors.get(comp) || OTHER, line: { color: '#17161f', width: 1 } },
-      hovertemplate: `<b>${esc(comp)}</b><br>%{x}: %{y} sessions<extra></extra>`,
+      type: 'bar', name, x: days.map(fmtDay), y: days.map(day => (m.get(day) || []).length),
+      marker: { color: colorOf(d, k), line: { color: '#17161f', width: 1 } },
+      hovertemplate: `<b>${esc(name)}</b><br>%{x}: %{y} sessions<extra></extra>`,
     };
   });
   plot('c-stacked', traces, { barmode: 'stack', bargap: 0.35, ...legendBelow(), margin: { l: 40, r: 10, t: 10, b: 60 }, xaxis: { ...baseLayout().xaxis, nticks: 10 } });
@@ -346,30 +389,62 @@ function projectStats(sessions) {
 
 function renderProjects(sessions) {
   const top = projectStats(sessions).slice(0, 10).reverse();
-  const el = plot('c-projects', [{
-    type: 'bar', orientation: 'h', y: top.map(p => p.name), x: top.map(p => hours(p.minutes)),
-    customdata: top.map(p => [p.key, p.sessions.length, compact(p.tokens), p.computers.join(', ')]),
-    marker: { color: top.map(p => p.key === S.filters.project ? SLOTS[0] : 'rgba(152,135,239,0.75)') },
-    hovertemplate: '<b>%{y}</b><br>%{x:.1f} h active · %{customdata[1]} sessions<br>%{customdata[2]} tokens<br>on %{customdata[3]}<extra></extra>',
-  }], { margin: { l: 150, r: 20, t: 6, b: 36 }, bargap: 0.35, xaxis: { ...baseLayout().xaxis, gridcolor: GRID, title: { text: 'hours', font: { size: 11 } } }, yaxis: { ...baseLayout().yaxis, gridcolor: 'rgba(0,0,0,0)', automargin: true, rangemode: 'normal' } });
-  if (el) { el.removeAllListeners?.('plotly_click'); el.on('plotly_click', e => { const k = e.points[0].customdata[0]; setFilter('project', S.filters.project === k ? '' : k); }); }
+  const names = top.map(p => p.name);
+  const layout = {
+    margin: { l: 150, r: 20, t: 6, b: 36 }, bargap: 0.35,
+    xaxis: { ...baseLayout().xaxis, gridcolor: GRID, title: { text: 'hours', font: { size: 11 } } },
+    yaxis: { ...baseLayout().yaxis, gridcolor: 'rgba(0,0,0,0)', automargin: true, rangemode: 'normal', categoryorder: 'array', categoryarray: names },
+  };
+  let traces;
+  if (S.viewBy === 'project') {
+    // One bar per project, in that project's color.
+    traces = [{
+      type: 'bar', orientation: 'h', y: names, x: top.map(p => hours(p.minutes)),
+      customdata: top.map(p => [p.key, p.sessions.length, compact(p.tokens), p.computers.join(', ')]),
+      marker: { color: top.map(p => projectColors.get(p.key) || OTHER) },
+      hovertemplate: '<b>%{y}</b><br>%{x:.1f} h active · %{customdata[1]} sessions<br>%{customdata[2]} tokens<br>on %{customdata[3]}<extra></extra>',
+    }];
+  } else {
+    // Each project bar split into computer segments.
+    const d = DIM.computer;
+    const keep = topKeys(sessions, d);
+    const fk = foldKey(d, keep);
+    const comps = [...new Set(top.flatMap(p => p.sessions.map(fk)))].sort((a, b) => (a === OTHER_KEY) - (b === OTHER_KEY) || keep.indexOf(a) - keep.indexOf(b));
+    traces = comps.map(c => ({
+      type: 'bar', orientation: 'h', name: labelOf(d, c), y: names,
+      x: top.map(p => hours(sum(p.sessions.filter(s => fk(s) === c), s => s.activeMinutes))),
+      customdata: top.map(p => { const g = p.sessions.filter(s => fk(s) === c); return [p.key, g.length, compact(sum(g, s => s.tokens.total))]; }),
+      marker: { color: colorOf(d, c), line: { color: '#17161f', width: 1 } },
+      hovertemplate: `<b>%{y}</b> on ${esc(labelOf(d, c))}<br>%{x:.1f} h active · %{customdata[1]} sessions<br>%{customdata[2]} tokens<extra></extra>`,
+    }));
+    Object.assign(layout, { barmode: 'stack', ...legendBelow(), margin: { l: 150, r: 20, t: 6, b: 70 } });
+    layout.legend.y = -0.2;
+  }
+  const el = plot('c-projects', traces, layout);
+  if (el) { el.removeAllListeners?.('plotly_click'); el.on('plotly_click', e => toggleFilter('project', e.points[0].customdata[0])); }
 }
 
+const withAlpha = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+
 function renderViolin(sessions) {
-  const projs = projectStats(sessions).filter(p => p.sessions.length >= 2).sort((a, b) => b.sessions.length - a.sessions.length).slice(0, 8);
+  const d = dim();
+  const groups = [...groupBy(sessions, d.key).entries()].filter(([, g]) => g.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 8);
   const el = $('c-violin');
-  if (!projs.length) { el.innerHTML = '<div class="empty muted">Needs at least two sessions in one project.</div>'; return; }
-  plot('c-violin', projs.map(p => ({
-    type: 'violin', name: p.name, y: p.sessions.map(s => s.activeMinutes), x: p.sessions.map(() => p.name),
-    text: p.sessions.map(s => `${esc(s.title)}<br>${fmtDate(s.start)} · ${esc(s.computer)}`),
-    box: { visible: true, width: 0.12, fillcolor: '#17161f', line: { color: INK2 } },
-    meanline: { visible: true, color: INK },
-    points: 'all', pointpos: 0, jitter: 0.35, spanmode: 'hard',
-    marker: { size: 6, color: INK, opacity: 0.55 },
-    line: { color: SLOTS[0], width: 2 }, fillcolor: 'rgba(152,135,239,0.22)',
-    hoveron: 'points+kde',
-    hovertemplate: '<b>%{x}</b><br>%{y:.0f} active minutes<br>%{text}<extra></extra>',
-  })), { margin: { l: 50, r: 10, t: 10, b: 40 }, violingap: 0.25, yaxis: { ...baseLayout().yaxis, title: { text: 'active minutes', font: { size: 11 } } } });
+  if (!groups.length) { el.innerHTML = `<div class="empty muted">Needs at least two sessions in one ${d.noun}.</div>`; return; }
+  plot('c-violin', groups.map(([k, g]) => {
+    const name = d.label(k), color = d.color(k);
+    return {
+      type: 'violin', name, y: g.map(s => s.activeMinutes), x: g.map(() => name),
+      text: g.map(s => `${esc(s.title)}<br>${fmtDate(s.start)} · ${esc(S.viewBy === 'project' ? s.computer : s.project)}`),
+      box: { visible: true, width: 0.12, fillcolor: '#17161f', line: { color: INK2 } },
+      meanline: { visible: true, color: INK },
+      points: 'all', pointpos: 0, jitter: 0.35, spanmode: 'hard',
+      marker: { size: 6, color: INK, opacity: 0.55 },
+      line: { color, width: 2 }, fillcolor: withAlpha(color, 0.22),
+      hoveron: 'points+kde',
+      hovertemplate: '<b>%{x}</b><br>%{y:.0f} active minutes<br>%{text}<extra></extra>',
+    };
+  }), { margin: { l: 50, r: 10, t: 10, b: 40 }, violingap: 0.25, yaxis: { ...baseLayout().yaxis, title: { text: 'active minutes', font: { size: 11 } } } });
 }
 
 function renderModels(sessions) {
@@ -386,7 +461,7 @@ function renderTable(sessions) {
     const open = S.open.has(p.key);
     const head = `<tr class="proj${open ? ' open' : ''}" data-key="${esc(p.key)}">
       <td>${i + 1}</td>
-      <td><div class="proj-name"><span class="caret">▶</span>${esc(p.name)}</div><div class="proj-path">${p.paths.map(esc).join('<br>')}</div></td>
+      <td><div class="proj-name"><span class="caret">▶</span><span class="dot" style="background:${projectColors.get(p.key) || OTHER}"></span>${esc(p.name)}</div><div class="proj-path">${p.paths.map(esc).join('<br>')}</div></td>
       <td>${p.computers.map(c => `<span class="pill"><span class="dot" style="background:${computerColors.get(c) || OTHER}"></span>${esc(c)}</span>`).join('')}</td>
       <td class="num">${p.sessions.length}</td><td class="num">${hrs(p.minutes)}</td><td class="num">${int(p.prompts)}</td>
       <td class="num">${compact(p.tokens)}</td><td class="num">${usdOrDash(p.sessions, s => s.costUSD)}</td><td class="num">${fmtDate(p.last)}</td></tr>`;
@@ -595,6 +670,55 @@ function openSetup() {
   };
 }
 
+// ---------- Colors panel ----------
+function openColors() {
+  const el = $('colors');
+  if (!S.app.config.syncFolder) { toast('Finish setup first. Colors are saved in your synced folder.', true); return; }
+  assignColors();
+  const custom = userColors();
+  const all = S.app.data.sessions;
+  const comps = [...groupBy(all, s => s.computer).entries()].sort((a, b) => b[1].length - a[1].length);
+  const projs = [...groupBy(all, projKey).entries()].sort((a, b) => b[1].length - a[1].length);
+  const row = (kind, key, name, count, color) => `
+    <div class="color-row">
+      <input type="color" value="${color}" data-kind="${kind}" data-key="${esc(key)}" aria-label="Color for ${esc(name)}">
+      <span class="name" title="${esc(name)}">${esc(name)}</span>
+      ${custom[kind][key] ? '<span class="custom-tag">custom</span>' : ''}
+      <span class="count">${count}</span>
+      ${custom[kind][key] ? `<button class="link" data-reset="${kind}" data-key="${esc(key)}">Reset</button>` : ''}
+    </div>`;
+  el.innerHTML = `<div class="setup" style="width:min(860px,100%)">
+    <h2>Colors</h2>
+    <div class="muted">Pick a color for any project or computer. Every chart and table uses it. Colors are saved in your synced folder, so all your computers match. Charts show the 7 busiest names in their own color and fold the rest into a gray "Other".</div>
+    <div class="color-cols">
+      <div><h3>Projects <span class="muted small">(sessions)</span></h3><div class="color-list">${projs.map(([k, g]) => row('projects', k, g[0].project, g.length, projectColors.get(k) || OTHER)).join('')}</div></div>
+      <div><h3>Computers <span class="muted small">(sessions)</span></h3><div class="color-list">${comps.map(([k, g]) => row('computers', k, k, g.length, computerColors.get(k) || OTHER)).join('')}</div></div>
+    </div>
+    <div class="actions"><div class="left"><button class="btn danger" id="c-reset-all">Reset all colors</button></div><button class="btn primary" id="c-done">Done</button></div>
+  </div>`;
+  el.classList.remove('hidden');
+
+  const persist = async () => {
+    const saved = await tracker.saveColors(userColors());
+    if (saved) S.app.data.colors = saved;
+    render();
+    const scroll = [...el.querySelectorAll('.color-list')].map(l => l.scrollTop);
+    openColors(); // redraw the panel so "custom" tags and Reset links update
+    el.querySelectorAll('.color-list').forEach((l, i) => { l.scrollTop = scroll[i] || 0; });
+  };
+  el.querySelectorAll('input[type=color]').forEach(inp => {
+    inp.addEventListener('change', () => { userColors()[inp.dataset.kind][inp.dataset.key] = inp.value; persist(); });
+  });
+  el.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => { delete userColors()[b.dataset.reset][b.dataset.key]; persist(); }));
+  $('c-reset-all').onclick = () => {
+    const b = $('c-reset-all');
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Click again to reset'; return; }
+    S.app.data.colors = { computers: {}, projects: {} };
+    persist();
+  };
+  $('c-done').onclick = () => el.classList.add('hidden');
+}
+
 // ---------- Actions ----------
 async function runUpdate() {
   if (S.busy) return;
@@ -623,6 +747,12 @@ async function runUpdate() {
 function wire() {
   $('btn-update').onclick = runUpdate;
   $('btn-settings').onclick = openSetup;
+  $('btn-colors').onclick = openColors;
+  document.querySelectorAll('#viewby button').forEach(b => b.onclick = () => {
+    S.viewBy = b.dataset.v;
+    localStorage.setItem('viewBy', S.viewBy);
+    render();
+  });
   $('btn-png').onclick = async () => {
     $('toast').classList.add('hidden');
     const f = await tracker.exportPng();

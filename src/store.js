@@ -66,11 +66,21 @@ class Store {
     writeJsonAtomic(this.apiFile(cfg), data);
   }
 
+  // Custom colors live in the synced folder so every computer shows the same ones.
+  saveColors(cfg, colors) {
+    const clean = kind => Object.fromEntries(Object.entries((colors && colors[kind]) || {}).filter(([, v]) => /^#[0-9a-f]{6}$/i.test(v)));
+    const out = { computers: clean('computers'), projects: clean('projects') };
+    writeJsonAtomic(path.join(this.dataDir(cfg), 'colors.json'), out);
+    return out;
+  }
+
   // Read every computer's file plus the newest API report.
   readAll(cfg) {
     const dir = this.dataDir(cfg);
-    const result = { computers: [], sessions: [], api: null };
+    const result = { computers: [], sessions: [], api: null, colors: { computers: {}, projects: {} } };
     if (!dir) return result;
+    const colors = readJson(path.join(dir, 'colors.json'));
+    if (colors) result.colors = { computers: colors.computers || {}, projects: colors.projects || {} };
     const cdir = path.join(dir, 'computers');
     if (fs.existsSync(cdir)) {
       for (const f of fs.readdirSync(cdir)) {

@@ -15,10 +15,16 @@
     <button class="btn primary" id="btn-update" title="Read the last 30 days on this computer and refresh the dashboard">Update</button>
     <button class="btn" id="btn-png" title="Save the whole dashboard as a PNG image">Export PNG</button>
     <button class="btn" id="btn-xlsx" title="Save the filtered data as an Excel workbook">Export Excel</button>
+    <button class="btn" id="btn-colors" title="Pick colors for projects and computers">Colors</button>
     <button class="btn icon-btn" id="btn-settings" title="Settings" aria-label="Settings">&#9881;</button>
   </header>
 
   <section class="filters" id="filters">
+    <span class="muted small">View by</span>
+    <div class="seg" id="viewby" role="group" aria-label="View by">
+      <button data-v="project">Project</button>
+      <button data-v="computer">Computer</button>
+    </div>
     <div class="seg" id="range" role="group" aria-label="Date range">
       <button data-days="7">7 days</button>
       <button data-days="30" class="on">30 days</button>
@@ -36,6 +42,7 @@
   <main id="dash"></main>
 
   <div class="overlay hidden" id="setup"></div>
+  <div class="overlay hidden" id="colors"></div>
   <div class="toast hidden" id="toast" role="status"></div>
 
   <script src="../node_modules/plotly.js-dist-min/plotly.min.js"></script>

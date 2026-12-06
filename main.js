@@ -161,6 +161,12 @@ app.whenReady().then(() => {
     return { ok: true, notes, apiError, state: state() };
   });
 
+  ipcMain.handle('colors:save', (_e, colors) => {
+    const cfg = store.getConfig();
+    if (!cfg.syncFolder) return null;
+    return store.saveColors(cfg, colors);
+  });
+
   ipcMain.handle('data:clearMachine', () => {
     store.clearMachine(store.getConfig());
     return state();

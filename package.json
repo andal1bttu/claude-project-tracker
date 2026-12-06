@@ -1,7 +1,7 @@
 {
   "name": "claude-project-tracker",
   "productName": "Claude Project Tracker",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Offline dashboard of Claude Code sessions and Claude API usage across your computers.",
   "main": "main.js",
   "private": true,
